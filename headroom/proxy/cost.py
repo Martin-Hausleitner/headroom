@@ -474,6 +474,15 @@ def build_session_summary(
         "passthrough": 0,
         "no_compressible_content": 0,
         "unknown_token_accounting": 0,
+        "invalid_token_accounting": 0,
+    }
+    data_quality = {
+        "total": 0,
+        "valid": 0,
+        "invalid": 0,
+        "missing": 0,
+        "partial": 0,
+        "zero_denominator": 0,
     }
 
     def _entry_has_number(entry: Any, attr: str) -> bool:
@@ -493,29 +502,58 @@ def build_session_summary(
             if entry.model and "count_tokens" in entry.model:
                 uncompressed_reasons["passthrough"] += 1
                 continue
+            data_quality["total"] += 1
             tokens_saved = _entry_number(entry, "tokens_saved")
             input_tokens_original = _entry_number(entry, "input_tokens_original")
             input_tokens_optimized = _entry_number(entry, "input_tokens_optimized")
-            has_complete_token_accounting = all(
-                _entry_has_number(entry, attr)
-                for attr in (
-                    "input_tokens_original",
-                    "input_tokens_optimized",
-                    "tokens_saved",
-                    "savings_percent",
+            token_fields = (
+                "input_tokens_original",
+                "input_tokens_optimized",
+                "tokens_saved",
+                "savings_percent",
+            )
+            present_fields = sum(_entry_has_number(entry, attr) for attr in token_fields)
+            has_complete_token_accounting = present_fields == len(token_fields)
+            if not has_complete_token_accounting:
+                quality_key = "missing" if present_fields == 0 else "partial"
+                data_quality[quality_key] += 1
+                uncompressed_reasons["unknown_token_accounting"] += 1
+                continue
+
+            savings_percent = _entry_number(entry, "savings_percent")
+            expected_percent = (
+                tokens_saved / input_tokens_original * 100 if input_tokens_original > 0 else 0.0
+            )
+            accounting_valid = (
+                input_tokens_original >= 0
+                and input_tokens_optimized >= 0
+                and 0 <= tokens_saved <= input_tokens_original
+                and input_tokens_optimized == input_tokens_original - tokens_saved
+                and math.isclose(
+                    float(savings_percent),
+                    float(expected_percent),
+                    rel_tol=0.0,
+                    abs_tol=0.05,
                 )
             )
-            if tokens_saved > 0 and has_complete_token_accounting:
+            if not accounting_valid:
+                data_quality["invalid"] += 1
+                uncompressed_reasons["invalid_token_accounting"] += 1
+                continue
+
+            data_quality["valid"] += 1
+            if input_tokens_original == 0:
+                data_quality["zero_denominator"] += 1
+
+            if tokens_saved > 0:
                 compressed_requests.append(
                     {
-                        "savings_pct": round(_entry_number(entry, "savings_percent"), 1),
+                        "savings_pct": round(savings_percent, 1),
                         "tokens_saved": tokens_saved,
                         "original": input_tokens_original,
                         "optimized": input_tokens_optimized,
                     }
                 )
-            elif not has_complete_token_accounting:
-                uncompressed_reasons["unknown_token_accounting"] += 1
             elif input_tokens_original > 0:
                 # Categorize why it wasn't compressed
                 transforms = entry.transforms_applied or []
@@ -530,8 +568,8 @@ def build_session_summary(
                     uncompressed_reasons["prefix_frozen"] += 1
 
     # Compute compression stats for requests that DID compress
-    avg_compression = 0.0
-    best_compression = 0.0
+    avg_compression: float | None = 0.0
+    best_compression: float | None = 0.0
     best_detail = ""
     if compressed_requests:
         avg_compression = round(
@@ -541,6 +579,19 @@ def build_session_summary(
         best = max(compressed_requests, key=lambda r: r["savings_pct"])
         best_compression = best["savings_pct"]
         best_detail = f"{best['original']:,} → {best['optimized']:,} tokens"
+
+    has_invalid_accounting = data_quality["invalid"] > 0
+    audit_status = (
+        "INVALID"
+        if has_invalid_accounting
+        else "MEASURED"
+        if compressed_requests
+        else "UNAVAILABLE"
+    )
+    if has_invalid_accounting:
+        avg_compression = None
+        best_compression = None
+        best_detail = ""
 
     # Cost summary — dollar savings are proxy-compression only at model list
     # price. CLI filtering tokens are counted in token savings but have no
@@ -568,6 +619,9 @@ def build_session_summary(
             "avg_compression_pct": avg_compression,
             "best_compression_pct": best_compression,
             "best_detail": best_detail,
+            "audit_status": audit_status,
+            "headline_available": audit_status == "MEASURED",
+            "data_quality": data_quality,
             "total_tokens_removed": metrics.tokens_saved_total,
             "cli_filtering_tokens_avoided": cli_tokens_avoided,
             "total_tokens_saved_with_cli_filtering": (

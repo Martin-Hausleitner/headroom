@@ -114,7 +114,10 @@ def _format_session_summary(
     # Compression section
     comp = summary.get("compression", {})
     n_compressed = comp.get("requests_compressed", 0)
-    if n_compressed > 0:
+    if comp.get("audit_status") == "INVALID":
+        invalid = comp.get("data_quality", {}).get("invalid", 0)
+        lines.append(f"Compression: headline withheld ({invalid} invalid token-accounting rows)")
+    elif n_compressed > 0:
         lines.append(f"Compression ({n_compressed} requests compressed):")
         lines.append(f"  Avg compression:  {comp.get('avg_compression_pct', 0)}%")
         best = comp.get("best_compression_pct", 0)

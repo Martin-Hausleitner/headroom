@@ -1,0 +1,43 @@
+{
+  "schema_version": "headroom-data-truth-fixture-v1",
+  "historical_invalid_row": {
+    "provider": "openai",
+    "model": "gpt-redacted",
+    "input_tokens_original": 3,
+    "input_tokens_optimized": 0,
+    "output_tokens": 17,
+    "tokens_saved": 22623,
+    "savings_percent": 754100.0
+  },
+  "responses_request": {
+    "model": "gpt-redacted",
+    "instructions": "Summarize only the redacted evidence.",
+    "input": [
+      {
+        "type": "message",
+        "role": "user",
+        "content": [
+          {
+            "type": "input_text",
+            "text": "Compare the bounded observations and keep every stated constraint."
+          },
+          {
+            "type": "input_text",
+            "text": "Do not infer any unavailable measurement."
+          }
+        ]
+      },
+      {
+        "type": "function_call",
+        "call_id": "call-redacted-1",
+        "name": "measure_fixture",
+        "arguments": "{\"sample\":\"redacted\",\"limit\":4}"
+      },
+      {
+        "type": "function_call_output",
+        "call_id": "call-redacted-1",
+        "output": "Observation one is valid. Observation two is missing. Observation three has a zero denominator. Observation four violates token accounting."
+      }
+    ]
+  }
+}

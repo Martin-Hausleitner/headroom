@@ -1,0 +1,29 @@
+{
+  "requests": {
+    "total": 5
+  },
+  "tokens": {
+    "input": 75,
+    "output": 10,
+    "proxy_compression_saved": 25
+  },
+  "cost": {
+    "compression_savings_usd": 0.125
+  },
+  "summary": {
+    "compression": {
+      "avg_compression_pct": null,
+      "best_compression_pct": null,
+      "audit_status": "INVALID",
+      "headline_available": false,
+      "data_quality": {
+        "total": 5,
+        "valid": 2,
+        "invalid": 1,
+        "missing": 1,
+        "partial": 1,
+        "zero_denominator": 1
+      }
+    }
+  }
+}

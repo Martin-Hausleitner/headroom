@@ -1,0 +1,10 @@
+# TYPE headroom_requests_total counter
+headroom_requests_total 5
+# TYPE headroom_tokens_input_total counter
+headroom_tokens_input_total 75
+# TYPE headroom_tokens_output_total counter
+headroom_tokens_output_total 10
+# TYPE headroom_tokens_saved_total counter
+headroom_tokens_saved_total 25
+# TYPE headroom_requests_failed_total counter
+headroom_requests_failed_total 0

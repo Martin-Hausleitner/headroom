@@ -886,6 +886,69 @@ def _responses_input_to_items(input_data: Any) -> list[dict[str, Any]]:
     return []
 
 
+def _count_openai_responses_request_tokens(tokenizer: Any, body: dict[str, Any]) -> int:
+    messages: list[dict[str, Any]] = []
+    instructions = body.get("instructions")
+    if isinstance(instructions, str) and instructions:
+        messages.append({"role": "system", "content": instructions})
+    input_data = body.get("input")
+    if isinstance(input_data, str):
+        if input_data:
+            messages.append({"role": "user", "content": input_data})
+    elif isinstance(input_data, list):
+        for item in input_data:
+            if isinstance(item, str):
+                messages.append({"role": "user", "content": item})
+                continue
+            if not isinstance(item, dict):
+                messages.append({"role": "user", "content": _json_debug_dumps(item)})
+                continue
+            item_type = item.get("type")
+            if item_type == "message":
+                messages.append(
+                    {
+                        "role": item.get("role") or "user",
+                        "content": item.get("content") or "",
+                    }
+                )
+            elif item_type == "function_call":
+                arguments = item.get("arguments", "")
+                if not isinstance(arguments, str):
+                    arguments = _json_debug_dumps(arguments)
+                messages.append(
+                    {
+                        "role": "assistant",
+                        "tool_calls": [
+                            {
+                                "id": item.get("call_id") or item.get("id") or "",
+                                "function": {
+                                    "name": item.get("name") or "",
+                                    "arguments": arguments,
+                                },
+                            }
+                        ],
+                    }
+                )
+            elif item_type in _RESPONSES_OUTPUT_ITEM_TYPES:
+                output = item.get("output", "")
+                if not isinstance(output, str | list):
+                    output = _json_debug_dumps(output)
+                messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": item.get("call_id") or "",
+                        "content": output,
+                    }
+                )
+            else:
+                messages.append({"role": "user", "content": _json_debug_dumps(item)})
+    total = int(tokenizer.count_messages(messages)) if messages else 0
+    tools = body.get("tools")
+    if isinstance(tools, list) and tools:
+        total += int(tokenizer.count_text(_json_debug_dumps(tools)))
+    return max(0, total)
+
+
 def _dedup_responses_output_items(
     items: list[dict[str, Any]],
     output_types: frozenset[str],
@@ -4382,9 +4445,8 @@ class OpenAIHandlerMixin:
                     detail=f"Rate limited. Retry after {wait_seconds:.1f}s",
                 )
 
-        # Token counting on converted messages
         tokenizer = get_tokenizer(model)
-        original_tokens = tokenizer.count_messages(messages)
+        original_tokens = _count_openai_responses_request_tokens(tokenizer, body)
 
         # Defaults below feed downstream telemetry and memory injection.
         # If optimization remains enabled, the Responses payload is compressed
@@ -4641,8 +4703,12 @@ class OpenAIHandlerMixin:
                     transforms_applied = [*_transforms, *list(transforms_applied)]
                 if _modified:
                     body_mutation_tracker.mark_mutated("responses_compression")
-                    tokens_saved = int(_tokens_saved)
-                    optimized_tokens = max(0, original_tokens - tokens_saved)
+                    from headroom.proxy.outcome import canonical_token_accounting
+
+                    original_tokens, optimized_tokens, tokens_saved = canonical_token_accounting(
+                        original_tokens,
+                        int(_tokens_saved),
+                    )
                     logger.info(
                         "[%s] /v1/responses compressed %d→%d bytes "
                         "(%d tokens saved, auth_mode=%s, transforms=%s)",
@@ -5080,13 +5146,17 @@ class OpenAIHandlerMixin:
                     )
                     uncached_input_tokens = max(0, total_input_tokens - cache_read_tokens)
 
-                effective_optimized_tokens = (
-                    total_input_tokens if total_input_tokens > 0 else optimized_tokens
-                )
-                effective_original_tokens = max(
-                    original_tokens,
-                    effective_optimized_tokens + tokens_saved,
-                )
+                from headroom.proxy.outcome import canonical_token_accounting
+
+                if total_input_tokens > 0:
+                    effective_original_tokens = total_input_tokens + tokens_saved
+                else:
+                    effective_original_tokens = original_tokens
+                (
+                    effective_original_tokens,
+                    effective_optimized_tokens,
+                    tokens_saved,
+                ) = canonical_token_accounting(effective_original_tokens, tokens_saved)
 
                 _resp_log_tags = {
                     **(tags or {}),

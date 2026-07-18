@@ -33,6 +33,13 @@ from typing import Any
 logger = logging.getLogger("headroom.proxy")
 
 
+def canonical_token_accounting(original_tokens: int, tokens_saved: int) -> tuple[int, int, int]:
+    saved = max(0, int(tokens_saved))
+    original = max(0, int(original_tokens), saved)
+    optimized = original - saved
+    return original, optimized, saved
+
+
 @dataclass(frozen=True)
 class RequestOutcome:
     """Immutable, value-equal snapshot of a completed request.
@@ -277,6 +284,11 @@ class RequestOutcome:
         else:
             log_request_messages = request_items
             log_compressed_messages = None
+
+        original_tokens, optimized_tokens, tokens_saved = canonical_token_accounting(
+            original_tokens,
+            tokens_saved,
+        )
 
         return cls(
             request_id=request_id,

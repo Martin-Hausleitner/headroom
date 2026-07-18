@@ -116,3 +116,45 @@ def audit_reads_cmd(
         if sim is not None:
             click.echo()
             click.echo(render_sim_text(sim))
+
+
+@main.command(name="audit-data-truth")
+@click.option(
+    "--jsonl-copy",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    required=True,
+)
+@click.option(
+    "--stats-capture",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    required=True,
+)
+@click.option(
+    "--metrics-capture",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    required=True,
+)
+@click.option("--installed-version", required=True)
+@click.option("--source-revision", required=True)
+@click.option("--same-window", is_flag=True)
+def audit_data_truth_cmd(
+    jsonl_copy: Path,
+    stats_capture: Path,
+    metrics_capture: Path,
+    installed_version: str,
+    source_revision: str,
+    same_window: bool,
+) -> None:
+    import json as _json
+
+    from headroom.audit.data_truth import build_data_truth_report
+
+    report = build_data_truth_report(
+        jsonl_copy,
+        stats_capture,
+        metrics_capture,
+        installed_version=installed_version,
+        source_revision=source_revision,
+        same_window=same_window,
+    )
+    click.echo(_json.dumps(report, indent=2, sort_keys=True))

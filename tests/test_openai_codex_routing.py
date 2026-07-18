@@ -15,6 +15,7 @@ from headroom.proxy.handlers.openai import (
     _openai_responses_unit_cache_key,
     _resolve_codex_routing_headers,
 )
+from headroom.tokenizers.base import BaseTokenizer
 
 
 def _jwt(payload: dict) -> str:
@@ -148,6 +149,11 @@ class _DummyTokenizer:
         return len(messages)
 
 
+class _CharacterTokenizer(BaseTokenizer):
+    def count_text(self, text: str) -> int:
+        return len(text)
+
+
 class _ResponseStub:
     status_code = 200
     headers = {"content-type": "application/json", "content-length": "42"}
@@ -187,6 +193,7 @@ class _DummyOpenAIHandler(OpenAIHandlerMixin):
         )
         self.captured_request: tuple[str, str, dict, dict] | None = None
         self.captured_stream_request: tuple[str, dict, dict] | None = None
+        self.captured_stream_accounting: tuple[int, int, int] | None = None
 
     async def _next_request_id(self) -> str:
         return "req-1"
@@ -230,6 +237,11 @@ class _DummyOpenAIHandler(OpenAIHandlerMixin):
         **kwargs,
     ):
         self.captured_stream_request = (url, headers, body)
+        self.captured_stream_accounting = (
+            original_tokens,
+            optimized_tokens,
+            tokens_saved,
+        )
         return SimpleNamespace(
             status_code=200,
             url=url,
@@ -490,6 +502,52 @@ def test_handle_openai_responses_stream_skips_python_compression(monkeypatch):
     assert handler.captured_stream_request is not None
     assert handler.openai_pipeline.apply.call_count == 0
     assert handler.captured_stream_request[2]["stream"] is True
+
+
+def test_handle_openai_responses_list_input_records_canonical_stream_accounting(
+    monkeypatch,
+):
+    request = _build_request(
+        {
+            "model": "gpt-5.4",
+            "stream": True,
+            "input": [
+                {
+                    "type": "message",
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "input_text",
+                            "text": "Preserve every bounded redacted constraint in this request.",
+                        }
+                    ],
+                },
+                {
+                    "type": "function_call_output",
+                    "call_id": "call-redacted",
+                    "output": "This redacted tool observation contains enough text to count fully.",
+                },
+            ],
+        },
+        {"Authorization": "Bearer sk-test"},
+    )
+    handler = _DummyOpenAIHandler()
+    handler.config.optimize = True
+
+    async def compress(payload, **_kwargs):
+        return payload, True, 22, ["redacted"], None, 100, 78, 22, {}
+
+    handler._compress_openai_responses_payload_in_executor = compress
+    monkeypatch.setattr("headroom.tokenizers.get_tokenizer", lambda model: _CharacterTokenizer())
+
+    response = anyio.run(handler.handle_openai_responses, request)
+
+    assert response.status_code == 200
+    assert handler.captured_stream_accounting is not None
+    original, optimized, saved = handler.captured_stream_accounting
+    assert original > 22
+    assert 0 <= saved <= original
+    assert optimized == original - saved
 
 
 def test_handle_openai_responses_memory_timeout_fails_open(monkeypatch):

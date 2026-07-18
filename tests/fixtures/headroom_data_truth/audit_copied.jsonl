@@ -1,0 +1,5 @@
+{"input_tokens_original":100,"input_tokens_optimized":75,"output_tokens":10,"tokens_saved":25,"savings_percent":25.0,"provider":"openai","model":"gpt-redacted"}
+{"input_tokens_original":0,"input_tokens_optimized":0,"output_tokens":0,"tokens_saved":0,"savings_percent":0.0,"provider":"openai","model":"gpt-redacted"}
+{"input_tokens_original":3,"input_tokens_optimized":0,"output_tokens":17,"tokens_saved":22623,"savings_percent":754100.0,"provider":"openai","model":"gpt-redacted"}
+{"provider":"openai","model":"gpt-redacted"}
+{"input_tokens_original":10,"tokens_saved":2,"provider":"openai","model":"gpt-redacted"}
